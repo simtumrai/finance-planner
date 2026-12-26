@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#4f46e5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Finance & Sinking Fund Planner</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+  <!-- OneSignal Web SDK v16 -->
+  <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <!-- Top App Bar -->
+  <header class="app-header">
+    <div class="header-left">
+      <div class="brand-mark">💎</div>
+      <div>
+        <h1 class="app-title">Finance Planner</h1>
+        <p class="app-subtitle" id="syncStatusText">พร้อมใช้งาน</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <input type="month" id="monthPicker" class="month-picker" aria-label="เลือกเดือน" />
+      <button type="button" id="btnSync" class="icon-btn" title="ซิงค์ข้อมูลล่าสุด" aria-label="ซิงค์ข้อมูล">🔄</button>
+      <button type="button" id="btnTheme" class="icon-btn" title="สลับโหมดสี" aria-label="สลับโหมดมืด/สว่าง">
+        <span id="themeIcon">🌙</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Banner แจ้งเตือนเมื่อยังไม่ใส่ Web App URL -->
+  <div id="setupBanner" class="setup-banner hidden">
+    <div>
+      <strong>ยังไม่ได้เชื่อมต่อ Google Sheets API</strong>
+      <p>ระบบกำลังแสดงข้อมูลจำลองในเครื่อง กรุณาระบุ Apps Script Web App URL ในหน้าตั้งค่า</p>
+    </div>
+    <button type="button" id="btnGoSettings" class="btn btn-primary btn-sm">ไปหน้าตั้งค่า</button>
+  </div>
+
+  <!-- Main Content -->
+  <main class="app-main">
+    <!-- ==================== 1. DASHBOARD ==================== -->
+    <section id="view-dashboard" class="tab-view active">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">รายรับเดือนนี้</span>
+          <strong class="kpi-value text-success" id="kpiIncome">฿0</strong>
+          <span class="kpi-sub" id="kpiIncomeSub">0 แหล่งรายรับ</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">ยอดต้องกันเดือนนี้</span>
+          <strong class="kpi-value text-primary" id="kpiRequired">฿0</strong>
+          <span class="kpi-sub" id="kpiBurden">ภาระ 0% ของรายรับ</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">เก็บได้จริงเดือนนี้</span>
+          <strong class="kpi-value text-info" id="kpiSaved">฿0</strong>
+          <span class="kpi-sub" id="kpiSavedSub">ขาดอีก ฿0</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">เงินคงเหลือสุทธิ</span>
+          <strong class="kpi-value" id="kpiNet">฿0</strong>
+          <span class="kpi-sub">รายรับ - ยอดต้องกัน</span>
+        </div>
+      </div>
+
+      <!-- สรุปรายเดือน vs รายปี + Progress -->
+      <div class="card summary-banner">
+        <div class="summary-pair">
+          <div>
+            <span class="muted-label">รวมยอดต้องกันต่อเดือน</span>
+            <div class="big-num" id="sumMonthly">฿0</div>
+          </div>
+          <div class="divider-v"></div>
+          <div>
+            <span class="muted-label">ประมาณการยอดรวมทั้งปี</span>
+            <div class="big-num text-accent" id="sumAnnual">฿0</div>
+          </div>
+        </div>
+        <div class="progress-block">
+          <div class="progress-header">
+            <span>ความคืบหน้าการกันเงินเดือนนี้</span>
+            <strong id="overallProgressText">0%</strong>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="overallProgressBar" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts -->
+      <div class="charts-grid">
+        <div class="card chart-card">
+          <h2 class="card-title">สัดส่วนรายเดือนตามหมวดหมู่</h2>
+          <div class="chart-wrap">
+            <canvas id="chartCategory"></canvas>
+          </div>
+        </div>
+        <div class="card chart-card">
+          <h2 class="card-title">สัดส่วนตามประเภทค่าใช้จ่าย (3 ประเภท)</h2>
+          <div class="chart-wrap">
+            <canvas id="chartType"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- รายการใกล้ครบกำหนด -->
+      <div class="card">
+        <div class="card-header-row">
+          <h2 class="card-title">รายการใกล้ครบกำหนดชำระ</h2>
+          <span class="badge badge-neutral" id="upcomingCount">0 รายการ</span>
+        </div>
+        <div id="upcomingList" class="upcoming-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. PLANS ==================== -->
+    <section id="view-plans" class="tab-view">
+      <div class="section-toolbar">
+        <div class="toolbar-top">
+          <h2 class="section-heading">แผนการเงินและเงินกันสำรอง</h2>
+          <button type="button" id="btnAddPlan" class="btn btn-primary">+ เพิ่มแผน</button>
+        </div>
+        <div class="filter-bar">
+          <input type="search" id="planSearch" class="input-field" placeholder="ค้นหาชื่อรายการ..." />
+          <select id="filterCategory" class="select-field" aria-label="กรองตามหมวดหมู่">
+            <option value="ALL">ทุกหมวดหมู่</option>
+          </select>
+          <select id="filterType" class="select-field" aria-label="กรองตามประเภท">
+            <option value="ALL">ทุกประเภท</option>
+            <option value="UNIT">1. เป้าหมายตามหน่วย</option>
+            <option value="DUE_DATE">2. มีวันครบกำหนด</option>
+            <option value="MONTHLY">3. รายจ่ายประจำเดือน</option>
+          </select>
+          <div class="view-toggle" role="group" aria-label="มุมมองรายการ">
+            <button type="button" id="btnViewCard" class="toggle-btn active" title="มุมมองการ์ด">การ์ด</button>
+            <button type="button" id="btnViewTable" class="toggle-btn" title="มุมมองตารางแถวเดียว">ตาราง</button>
+          </div>
+        </div>
+      </div>
+      <div id="plansContainer"></div>
+    </section>
+
+    <!-- ==================== 3. CASHFLOW ==================== -->
+    <section id="view-cashflow" class="tab-view">
+      <div class="card">
+        <div class="card-header-row">
+          <div>
+            <h2 class="card-title">รายรับประจำเดือน <span id="incomeMonthLabel"></span></h2>
+            <p class="muted-label">เพิ่มได้หลายแหล่งรายรับเพื่อคำนวณเงินคงเหลือสุทธิ</p>
+          </div>
+          <button type="button" id="btnAddIncome" class="btn btn-primary btn-sm">+ เพิ่มรายรับ</button>
+        </div>
+        <div class="income-summary-strip">
+          <span>รวมรายรับเดือนนี้</span>
+          <strong class="text-success" id="incomeTotalBadge">฿0</strong>
+        </div>
+        <div id="incomesList" class="item-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header-row">
+          <h2 class="card-title">ประวัติการบันทึกยอดเก็บ & ปิดรอบ</h2>
+          <select id="txFilterScope" class="select-field select-compact" aria-label="ช่วงเวลาประวัติ">
+            <option value="MONTH">เฉพาะเดือนที่เลือก</option>
+            <option value="ALL">ทั้งหมด</option>
+          </select>
+        </div>
+        <div id="transactionsList" class="item-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. CATEGORIES ==================== -->
+    <section id="view-categories" class="tab-view">
+      <div class="section-toolbar">
+        <div class="toolbar-top">
+          <h2 class="section-heading">จัดการหมวดหมู่</h2>
+          <button type="button" id="btnAddCategory" class="btn btn-primary">+ เพิ่มหมวดหมู่</button>
+        </div>
+      </div>
+      <div id="categoriesList" class="category-grid"></div>
+    </section>
+
+    <!-- ==================== 5. SETTINGS ==================== -->
+    <section id="view-settings" class="tab-view">
+      <h2 class="section-heading">ตั้งค่าระบบและการแจ้งเตือน</h2>
+
+      <!-- API Connection -->
+      <div class="card settings-card">
+        <h3 class="card-title">1. เชื่อมต่อ Google Apps Script Web App</h3>
+        <div class="form-group">
+          <label for="inputApiUrl">Web App URL (ลงท้ายด้วย /exec)</label>
+          <input type="url" id="inputApiUrl" class="input-field" placeholder="https://script.google.com/macros/s/.../exec" />
+        </div>
+        <div class="btn-row">
+          <button type="button" id="btnTestApi" class="btn btn-primary">บันทึก URL & ซิงค์ข้อมูล</button>
+          <span id="apiStatusText" class="status-hint"></span>
+        </div>
+      </div>
+
+      <!-- Notification Schedule -->
+      <div class="card settings-card">
+        <h3 class="card-title">2. รอบเวลาแจ้งเตือนอัตโนมัติ (Trigger 08:00 น.)</h3>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="setMonthlyDay">วันแจ้งเตือนสรุปประจำเดือน (1-28)</label>
+            <input type="number" id="setMonthlyDay" class="input-field" min="1" max="28" value="1" />
+          </div>
+          <div class="form-group">
+            <label for="setAdvanceDays">เตือนล่วงหน้าก่อนครบกำหนด (วัน คั่นด้วย ,)</label>
+            <input type="text" id="setAdvanceDays" class="input-field" placeholder="7,3,0" value="7,3,0" />
+          </div>
+        </div>
+      </div>
+
+      <!-- LINE OA -->
+      <div class="card settings-card">
+        <div class="switch-row">
+          <div>
+            <h3 class="card-title">3. แจ้งเตือนผ่าน LINE OA (Messaging API)</h3>
+            <p class="muted-label">ส่ง Push Message สรุปรายเดือนและเตือนวันครบกำหนด</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="setLineEnabled" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="form-group">
+          <label for="setLineToken">Channel Access Token (Long-lived)</label>
+          <input type="password" id="setLineToken" class="input-field" placeholder="วาง Channel Access Token" />
+        </div>
+        <div class="form-group">
+          <label for="setLineUserId">LINE User ID (ขึ้นต้นด้วย U...)</label>
+          <input type="text" id="setLineUserId" class="input-field" placeholder="Uxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" />
+        </div>
+        <button type="button" id="btnTestLine" class="btn btn-outline btn-sm">ทดสอบส่ง LINE</button>
+      </div>
+
+      <!-- Email & Calendar -->
+      <div class="card settings-card">
+        <div class="switch-row">
+          <div>
+            <h3 class="card-title">4. แจ้งเตือนผ่าน Email</h3>
+            <p class="muted-label">ส่งอีเมลสรุปยอดผ่าน MailApp</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="setEmailEnabled" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="form-group">
+          <label for="setEmailAddress">อีเมลผู้รับแจ้งเตือน</label>
+          <input type="email" id="setEmailAddress" class="input-field" placeholder="you@gmail.com" />
+        </div>
+        <button type="button" id="btnTestEmail" class="btn btn-outline btn-sm">ทดสอบส่งอีเมล</button>
+
+        <hr class="sep" />
+
+        <div class="switch-row">
+          <div>
+            <h3 class="card-title">5. ซิงค์นัดหมายลง Google Calendar</h3>
+            <p class="muted-label">สร้าง/อัปเดตวันครบกำหนดอัตโนมัติโดยไม่สร้างซ้ำ</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="setCalEnabled" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="form-group">
+          <label for="setCalId">Calendar ID (ใช้ primary สำหรับปฏิทินหลัก)</label>
+          <input type="text" id="setCalId" class="input-field" value="primary" placeholder="primary" />
+        </div>
+        <button type="button" id="btnSyncCalendar" class="btn btn-outline btn-sm">ซิงค์ลง Google Calendar ตอนนี้</button>
+      </div>
+
+      <!-- OneSignal Web Push -->
+      <div class="card settings-card">
+        <div class="switch-row">
+          <div>
+            <h3 class="card-title">6. แจ้งเตือนบนมือถือผ่าน Web Push (OneSignal)</h3>
+            <p class="muted-label">รับแจ้งเตือน PWA แม้ปิดเบราว์เซอร์อยู่</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="setOsEnabled" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="form-group">
+          <label for="setOsAppId">OneSignal App ID</label>
+          <input type="text" id="setOsAppId" class="input-field" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+        </div>
+        <div class="form-group">
+          <label for="setOsRestKey">OneSignal REST API Key</label>
+          <input type="password" id="setOsRestKey" class="input-field" placeholder="os_v2_app_... หรือ REST API Key" />
+        </div>
+        <div class="btn-row">
+          <button type="button" id="btnSubscribePush" class="btn btn-secondary btn-sm">เปิดรับแจ้งเตือนบนเครื่องนี้</button>
+          <button type="button" id="btnTestPush" class="btn btn-outline btn-sm">ทดสอบส่ง Web Push</button>
+        </div>
+      </div>
+
+      <div class="settings-footer-actions">
+        <button type="button" id="btnSaveSettings" class="btn btn-primary btn-block">บันทึกการตั้งค่าแจ้งเตือนทั้งหมดลง Google Sheets</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Bottom Navigation (5 Tabs) -->
+  <nav class="bottom-nav" aria-label="เมนูหลัก">
+    <button type="button" class="nav-btn active" data-tab="dashboard">
+      <span class="nav-icon">📊</span>
+      <span class="nav-label">ภาพรวม</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="plans">
+      <span class="nav-icon">🎯</span>
+      <span class="nav-label">แผนการเงิน</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="cashflow">
+      <span class="nav-icon">💵</span>
+      <span class="nav-label">รายรับ/ประวัติ</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="categories">
+      <span class="nav-icon">🏷️</span>
+      <span class="nav-label">หมวดหมู่</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="settings">
+      <span class="nav-icon">⚙️</span>
+      <span class="nav-label">ตั้งค่า</span>
+    </button>
+  </nav>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- Modal: เพิ่ม/แก้ไขแผนการเงิน -->
+  <div id="modalPlan" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalPlan"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="modalPlanTitle">เพิ่มแผนการเงินใหม่</h3>
+        <button type="button" class="icon-btn" data-close="modalPlan">✕</button>
+      </div>
+      <form id="formPlan" class="modal-body">
+        <input type="hidden" id="planId" />
+        <div class="form-group">
+          <label for="planName">ชื่อรายการ / เป้าหมาย *</label>
+          <input type="text" id="planName" class="input-field" required placeholder="เช่น ค่าเรียน ป.โท, ค่าเน็ตบ้าน, ของใช้ส่วนตัว" />
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="planType">ประเภทสูตรคำนวณ *</label>
+            <select id="planType" class="select-field" required>
+              <option value="UNIT">1. เป้าหมายตามหน่วย (ราคา × จำนวน)</option>
+              <option value="DUE_DATE">2. มีวันครบกำหนด (Sinking Fund)</option>
+              <option value="MONTHLY">3. ค่าใช้จ่ายประจำรายเดือน</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="planCategory">หมวดหมู่</label>
+            <select id="planCategory" class="select-field"></select>
+          </div>
+        </div>
+
+        <!-- ช่องสำหรับประเภท 1: UNIT -->
+        <div id="planUnitFields" class="form-row-2">
+          <div class="form-group">
+            <label for="planUnitPrice">ราคาต่อหน่วย (บาท) *</label>
+            <input type="number" id="planUnitPrice" class="input-field" min="0" step="0.01" placeholder="4500" />
+          </div>
+          <div class="form-group">
+            <label for="planQuantity">จำนวนหน่วยต่อรอบ *</label>
+            <input type="number" id="planQuantity" class="input-field" min="1" step="1" value="1" placeholder="4" />
+          </div>
+        </div>
+
+        <!-- ช่องสำหรับประเภท 2 & 3: Target Amount -->
+        <div id="planTargetField" class="form-group hidden">
+          <label id="planTargetLabel" for="planTargetAmount">ยอดเป้าหมาย (บาท) *</label>
+          <input type="number" id="planTargetAmount" class="input-field" min="0" step="0.01" placeholder="2800" />
+        </div>
+
+        <div class="form-row-2">
+          <div id="planDueDateField" class="form-group">
+            <label for="planDueDate">วันครบกำหนดชำระ</label>
+            <input type="date" id="planDueDate" class="input-field" />
+          </div>
+          <div id="planCycleField" class="form-group">
+            <label for="planCycleMonths">จำนวนเดือนต่อรอบ (ค่าเริ่มต้น 12)</label>
+            <input type="number" id="planCycleMonths" class="input-field" min="1" max="120" value="12" />
+          </div>
+        </div>
+
+        <div id="planSavedField" class="form-group">
+          <label for="planSavedAmount">ยอดที่เก็บสะสมแล้วในรอบนี้ (บาท)</label>
+          <input type="number" id="planSavedAmount" class="input-field" min="0" step="0.01" value="0" />
+        </div>
+
+        <div id="planPreviewCalc" class="calc-preview"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close="modalPlan">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary">บันทึกแผน</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: บันทึกยอดเก็บจริง -->
+  <div id="modalSave" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalSave"></div>
+    <div class="modal-content modal-sm">
+      <div class="modal-header">
+        <h3>บันทึกยอดกันเงิน / เก็บจริง</h3>
+        <button type="button" class="icon-btn" data-close="modalSave">✕</button>
+      </div>
+      <form id="formSave" class="modal-body">
+        <input type="hidden" id="savePlanId" />
+        <p class="modal-highlight" id="savePlanName"></p>
+        <p class="muted-label" id="saveSuggestedText"></p>
+        <div class="form-group">
+          <label for="saveAmount">จำนวนเงินที่เก็บ (บาท) *</label>
+          <input type="number" id="saveAmount" class="input-field" min="0.01" step="0.01" required />
+        </div>
+        <div class="form-group">
+          <label for="saveNote">หมายเหตุ (ไม่บังคับ)</label>
+          <input type="text" id="saveNote" class="input-field" placeholder="เช่น โอนเข้าบัญชีออมทรัพย์แยก" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close="modalSave">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary">บันทึกยอด</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: เพิ่ม/แก้ไขรายรับ -->
+  <div id="modalIncome" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalIncome"></div>
+    <div class="modal-content modal-sm">
+      <div class="modal-header">
+        <h3 id="modalIncomeTitle">เพิ่มรายรับประจำเดือน</h3>
+        <button type="button" class="icon-btn" data-close="modalIncome">✕</button>
+      </div>
+      <form id="formIncome" class="modal-body">
+        <input type="hidden" id="incomeId" />
+        <div class="form-group">
+          <label for="incomeMonth">เดือน *</label>
+          <input type="month" id="incomeMonth" class="input-field" required />
+        </div>
+        <div class="form-group">
+          <label for="incomeSource">แหล่งรายรับ *</label>
+          <input type="text" id="incomeSource" class="input-field" required placeholder="เช่น เงินเดือน, ฟรีแลนซ์, เงินปันผล" />
+        </div>
+        <div class="form-group">
+          <label for="incomeAmount">จำนวนเงิน (บาท) *</label>
+          <input type="number" id="incomeAmount" class="input-field" min="0.01" step="0.01" required />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close="modalIncome">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary">บันทึกรายรับ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: เพิ่ม/แก้ไขหมวดหมู่ -->
+  <div id="modalCategory" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="modalCategory"></div>
+    <div class="modal-content modal-sm">
+      <div class="modal-header">
+        <h3 id="modalCategoryTitle">เพิ่มหมวดหมู่</h3>
+        <button type="button" class="icon-btn" data-close="modalCategory">✕</button>
+      </div>
+      <form id="formCategory" class="modal-body">
+        <input type="hidden" id="catId" />
+        <div class="form-group">
+          <label for="catName">ชื่อหมวดหมู่ *</label>
+          <input type="text" id="catName" class="input-field" required placeholder="เช่น ท่องเที่ยว, ประกันภัย, สุขภาพ" />
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="catIcon">ไอคอน (Emoji)</label>
+            <input type="text" id="catIcon" class="input-field" value="💰" maxlength="4" />
+          </div>
+          <div class="form-group">
+            <label for="catColor">สีประจำหมวดหมู่</label>
+            <input type="color" id="catColor" class="color-field" value="#6366f1" />
+          </div>
+        </div>
+        <div class="emoji-picks" id="emojiPicks">
+          <button type="button" class="emoji-btn">🎓</button>
+          <button type="button" class="emoji-btn">⚡</button>
+          <button type="button" class="emoji-btn">🧴</button>
+          <button type="button" class="emoji-btn">📈</button>
+          <button type="button" class="emoji-btn">🛡️</button>
+          <button type="button" class="emoji-btn">🚗</button>
+          <button type="button" class="emoji-btn">✈️</button>
+          <button type="button" class="emoji-btn">🏥</button>
+          <button type="button" class="emoji-btn">🏠</button>
+          <button type="button" class="emoji-btn">🎁</button>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close="modalCategory">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary">บันทึกหมวดหมู่</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Loading Overlay & Toast -->
+  <div id="loadingOverlay" class="loading-overlay hidden">
+    <div class="spinner"></div>
+    <span>กำลังซิงค์กับ Google Sheets...</span>
+  </div>
+  <div id="toastContainer" class="toast-container"></div>
+</body>
+</html>
